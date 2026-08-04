@@ -68,6 +68,30 @@ class TestChannelMonitor(unittest.TestCase):
         self.assertEqual(second.state, ChannelState.OK_WITH_EVENTS)
         self.assertEqual(monitor._consecutive_failures, 0)
 
+    def test_recovers_after_two_transient_failures(self):
+        """A heartbeat that fails twice and then recovers should reset
+        the failure count, not accumulate toward a false alarm."""
+        calls = {"count": 0}
+
+        def flaky_heartbeat():
+            calls["count"] += 1
+            return calls["count"] > 2  # fails on the first two calls
+
+        monitor = ChannelMonitor(
+            fetch_events=lambda: [{"id": 1}],
+            heartbeat=flaky_heartbeat,
+            max_heartbeat_failures=3,
+        )
+        first = monitor.poll()
+        self.assertEqual(first.state, ChannelState.UNREACHABLE)
+
+        second = monitor.poll()
+        self.assertEqual(second.state, ChannelState.UNREACHABLE)
+
+        third = monitor.poll()
+        self.assertEqual(third.state, ChannelState.OK_WITH_EVENTS)
+        self.assertEqual(monitor._consecutive_failures, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
